@@ -37,6 +37,7 @@ Diário técnico: decisões, histórico de design e bugs resolvidos. Complementa
 |---|---|---|
 | Ícone do `.exe` continuava laranja | `build.rs` não reroda quando só os ícones mudam | `touch src-tauri/build.rs`, rebuildar, conferir com `ExtractAssociatedIcon` |
 | Atalho da área de trabalho laranja | Cache do Explorer indexado pelo caminho do `icon.ico` | `IconLocation = colmeia.exe,0` + `SHChangeNotify` (0x00002000 / 0x08000000) |
+| `tauri build` falhou com "Acesso negado" ao remover `colmeia.exe` | O app estava aberto (exe travado) | Fechar o app ou usar `CARGO_TARGET_DIR` apontando para outra pasta |
 | Porta 1420 ocupada | É do `oo-integracao` do dono | Colmeia usa 1430; não mexer no outro processo |
 | Harness conectou na 9333 e navegou a janela do Open Orchestrator | Assumi que a porta de depuração era minha | `--remote-debugging-port=0` + prova de posse por GUID em `DevToolsActivePort`. Nunca usar a 9333 |
 | `--headless=new` não diz "HeadlessChrome" no UA | Chrome 142+ | Trocar o guard por comparação de GUID |

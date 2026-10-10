@@ -109,13 +109,17 @@ npm run tauri build -- --no-bundle         # só o .exe  -> src-tauri/target/rel
 npm run tauri build -- --bundles nsis      # instalador -> src-tauri/target/release/bundle/nsis/
 ```
 
-- **Feche o app antes de rebuildar** (o `.exe` fica travado enquanto roda).
+- **Feche o app antes de rebuildar** (o `.exe` fica travado enquanto roda: `failed to remove file ...colmeia.exe, Acesso negado`).
+  Se não der para fechar, buildar em outro diretório: `$env:CARGO_TARGET_DIR="C:\tmp\colmeia-target"`
+  antes do comando (build completo, alguns minutos). Foi assim que os binários da v0.1.0 foram gerados.
 - **Trocou ícones?** `touch src-tauri/build.rs` e rebuilde; o `build.rs` não reroda sozinho
   e o `.exe` continua com o ícone antigo. Confira com `ExtractAssociatedIcon`.
 - **Atalho na área de trabalho**: `IconLocation` deve ser `colmeia.exe,0`. Apontar para o
   mesmo `icon.ico` de um atalho antigo faz o Explorer reaproveitar o ícone em cache
   (ficava laranja); depois de mudar, avise com `SHChangeNotify`.
-- Os binários versionados ficam em `releases/v0.1.0/`. Para uma nova versão: subir `version`
+- Os binários versionados ficam em `releases/v0.1.0/`: `Colmeia_0.1.0_x64-setup.exe` (instalador NSIS, ~1,9 MB),
+  `Colmeia_0.1.0_x64-portable.exe` (~9 MB, roda direto) e `SHA256SUMS.txt`. Requer o WebView2 (já vem no Windows 11)
+  e Chrome ou Edge instalados. Sem assinatura de código: o SmartScreen pode avisar. Para uma nova versão: subir `version`
   em `package.json`, `tauri.conf.json` e `Cargo.toml`, buildar e copiar para `releases/vX.Y.Z/`.
 - O repositório é **privado**; o `.gitignore` exclui `node_modules`, `dist` e `src-tauri/target`.
 
