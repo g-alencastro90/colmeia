@@ -14,12 +14,32 @@ pub fn find_browser() -> Option<PathBuf> {
     candidates.iter().map(PathBuf::from).find(|p| p.exists())
 }
 
+/// Pasta de dados do navegador de um perfil (o `--user-data-dir`).
+pub fn user_data_dir(base: &Path, id: &str) -> PathBuf {
+    base.join("profiles").join(id).join("user-data")
+}
+
 /// Monta a extensao MV3 do perfil e abre o navegador isolado.
+///
+/// `forward` = o perfil ja esta aberto e so queremos entregar uma URL a
+/// instancia existente; nesse caso nao pedimos restauracao de sessao.
 pub fn launch(
     base: &Path,
     profile: &Profile,
     browser: Option<String>,
     start_url: Option<String>,
+    forward: bool,
+) -> Result<Child, String> {
+    launch_with_args(base, profile, browser, start_url, forward, &[])
+}
+
+pub fn launch_with_args(
+    base: &Path,
+    profile: &Profile,
+    browser: Option<String>,
+    start_url: Option<String>,
+    forward: bool,
+    extra_args: &[String],
 ) -> Result<Child, String> {
     let browser_path = browser
         .map(PathBuf::from)
@@ -28,8 +48,10 @@ pub fn launch(
         .ok_or_else(|| "Chrome/Edge nao encontrado no sistema.".to_string())?;
 
     let profile_dir = base.join("profiles").join(&profile.id);
-    let user_data = profile_dir.join("user-data");
+    let user_data = user_data_dir(base, &profile.id);
     let ext_dir = profile_dir.join("ext");
+    // Sem Preferences = primeiro uso deste perfil.
+    let first_run = !user_data.join("Default").join("Preferences").exists();
     fs::create_dir_all(&user_data).map_err(|e| e.to_string())?;
     fs::create_dir_all(&ext_dir).map_err(|e| e.to_string())?;
     write_extension(&ext_dir, profile).map_err(|e| e.to_string())?;
@@ -43,7 +65,25 @@ pub fn launch(
     cmd.arg("--no-default-browser-check");
     cmd.arg("--disable-features=Translate");
     cmd.arg(format!("--lang={}", fp.locale));
-    cmd.arg("--window-size=1280,800");
+
+    // Tamanho fixo so na primeira abertura: depois o proprio navegador devolve
+    // a janela ao tamanho/posicao em que foi deixada.
+    if first_run {
+        cmd.arg("--window-size=1280,800");
+    }
+
+    // Retoma abas e janelas da ultima vez, seja o navegador fechado, parado
+    // pelo app, encerrado a forca ou o PC reiniciado. O segundo argumento
+    // evita que o aviso "o Chrome nao foi fechado corretamente" bloqueie a
+    // restauracao automatica depois de um encerramento abrupto.
+    if !forward {
+        cmd.arg("--restore-last-session");
+        cmd.arg("--hide-crash-restore-bubble");
+    }
+
+    for a in extra_args {
+        cmd.arg(a);
+    }
 
     // Timezone nativo via variavel de ambiente (Chrome/ICU respeita TZ).
     if !fp.timezone.is_empty() {

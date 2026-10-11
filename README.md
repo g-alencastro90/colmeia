@@ -45,9 +45,12 @@ npm run tauri build -- --no-bundle    # gera src-tauri/target/release/colmeia.ex
 4. **Timezone**: aplicado de forma nativa via variável de ambiente `TZ`.
 5. **Proxy por perfil**: `--proxy-server` + a extensão resolve a autenticação
    HTTP (`onAuthRequired`). SOCKS5 só sem usuário/senha (limitação do Chrome).
-6. **Iniciar/Parar**: o backend guarda o processo de cada navegador aberto;
-   *Parar* encerra a árvore de processos. A lista consulta o estado a cada 1,5 s,
-   então fechar a janela do navegador também atualiza o botão.
+6. **Sessão preservada**: todo *Iniciar* usa `--restore-last-session` (abas e janelas
+   voltam após *Parar*, fechar o navegador, reiniciar o PC ou encerramento forçado) e a
+   janela volta ao tamanho/posição em que ficou. *Parar* fecha como o menu "Sair" do
+   Chrome (salva tudo) e só força o encerramento se ele não sair em 8 s.
+7. **Estado dos perfis**: a lista consulta a cada 1,5 s; navegadores já abertos antes do app
+   iniciar são reconhecidos pelo título da `Chrome_MessageWindow` (caminho do `--user-data-dir`).
 
 Os perfis ficam em `profiles.json` dentro do diretório de dados do app
 (`%APPDATA%/com.study.dolphi`; o identificador interno foi mantido para não
@@ -58,11 +61,13 @@ perder perfis já criados).
 - A injeção por JS engana checagens **em JavaScript**, mas **não** altera o
   fingerprint de **TLS (JA3/JA4)** nem o render **real** da GPU. Para isso só
   compilando um Chromium modificado.
-- `--load-extension` pode exibir aviso do Chrome e o Google vem restringindo esse
-  flag. Plano B: injetar via **CDP** (`--remote-debugging-port` +
-  `Page.addScriptToEvaluateOnNewDocument`).
-- Se o perfil já estiver aberto de uma sessão anterior do app, *Iniciar* abre
-  outra janela na instância existente e o botão pode continuar como "Iniciar".
+- **O Google Chrome ignora `--load-extension`** (confirmado no Chrome 142): nele a extensão
+  de fingerprint/proxy **não é aplicada**. O Edge ainda carrega. Plano B (a implementar):
+  injetar via **CDP** (`--remote-debugging-port` + `Page.addScriptToEvaluateOnNewDocument`).
+  Detalhes e opções em `HANDOFF.md` (§6 e §9).
+- Cookies de sessão (sem validade) não sobrevivem a *Parar*/fechar o navegador; abas e
+  cookies persistentes sim.
+- Fechar o Colmeia **não** fecha os navegadores; ao reabrir, o app reconhece os que seguem abertos.
 
 ## Estrutura
 

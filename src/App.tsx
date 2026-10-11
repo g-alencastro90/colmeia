@@ -98,7 +98,7 @@ export default function App() {
   async function stop(id: string) {
     try {
       await invoke("stop_profile", { id });
-      setStatus("Navegador encerrado");
+      setStatus("Navegador fechado (abas salvas para a próxima abertura)");
       await pollRunning();
     } catch (e) {
       setStatus("Erro ao encerrar: " + String(e));

@@ -18,6 +18,32 @@ Diário técnico: decisões, histórico de design e bugs resolvidos. Complementa
 6. **Ícone do atalho** com o logo (cache do Explorer — ver abaixo).
 7. **Empacotamento**: `.exe` portátil + instalador NSIS, repositório privado no GitHub.
 
+## 11/10/2026 — "o navegador não volta com as mesmas abas"
+
+Relato do dono: ao reiniciar o PC ou fechar o programa, os navegadores dos perfis não voltavam com as
+abas. Diagnóstico com Chrome 142 em perfis temporários (porta de depuração própria, nunca nos perfis do
+dono) — resultados:
+
+| Cenário | Abas voltam? | Cookies |
+|---|---|---|
+| Sem flag nenhuma (comportamento antigo), saída limpa | **não** (só nova aba) | persistentes ok, de sessão perdidos |
+| `--restore-last-session`, saída limpa (`Browser.close`/`IDC_EXIT`) | sim, todas as janelas | persistentes ok |
+| `--restore-last-session`, kill forçado (o *Parar* antigo / PC desligando a força) | **não** (o aviso de "Chrome fechou errado" bloqueia) | perdidos se <30 s |
+| `--restore-last-session --hide-crash-restore-bubble`, kill forçado | **sim** | perdidos se <30 s |
+| `--restore-last-session`, `WM_ENDSESSION` (reboot do Windows) | sim | idem |
+| `taskkill /PID` sem `/F` | não serve (não sinaliza o processo principal) | — |
+| `WM_CLOSE` em cada janela | só a última janela volta | — |
+| **`WM_COMMAND IDC_EXIT` (34031)** | **todas as janelas** (testado com 3) | persistentes gravados |
+| Pref `session.restore_on_startup=1` editada em `Preferences` | não funciona (revertida, pref protegida) | — |
+
+Conclusão aplicada na v0.1.1: flags de restauração em todo *Iniciar*, *Parar* gracioso por `IDC_EXIT`
+(fallback `taskkill /F` após 8 s), `--window-size` só na 1ª abertura, e detecção de navegador já aberto pela
+`Chrome_MessageWindow`. Os 21+ perfis do dono estavam todos com `exit_type=Crashed` e sessões antigas
+ainda em `Default/Sessions` — elas voltam no primeiro *Iniciar* após atualizar.
+
+**Descoberta paralela (grave):** o Chrome instalado ignora `--load-extension` (ver HANDOFF §6). Os perfis
+abertos no Chrome nunca receberam o fingerprint. Edge carrega. Falta decidir/implementar o plano B (CDP).
+
 ## Decisões de design
 
 - Identidade própria (âmbar/mel, favo), **sem copiar** banners ou branding do Dolphin{Anty}.

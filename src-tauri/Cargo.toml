@@ -1,6 +1,6 @@
 [package]
 name = "colmeia"
-version = "0.1.0"
+version = "0.1.1"
 description = "Colmeia - gerenciador de perfis de navegador (estudo / QA)"
 edition = "2021"
 

@@ -1,9 +1,13 @@
 mod fingerprint;
 mod launcher;
 mod profile;
+mod winproc;
+
+#[cfg(all(test, windows))]
+mod e2e_tests;
 
 use profile::{Fingerprint, Profile};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::Child;
 use std::sync::Mutex;
@@ -28,18 +32,46 @@ fn now_string() -> String {
         .to_string()
 }
 
-/// Encerra o navegador e os processos filhos (renderer, GPU...).
-fn kill_tree(child: &mut Child) {
+/// Encerra a forca o navegador e os processos filhos (renderer, GPU...).
+fn kill_pid_tree(pid: u32) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &child.id().to_string(), "/T", "/F"])
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
             .status();
     }
+    #[cfg(not(windows))]
+    let _ = pid;
+}
+
+fn kill_tree(child: &mut Child) {
+    kill_pid_tree(child.id());
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// Fecha o navegador como o menu "Sair" (salva todas as janelas e abas, grava
+/// cookies em disco); so se ele nao sair a tempo e que cai para a forca.
+fn close_gracefully(pid: u32) {
+    if winproc::request_exit(pid) && winproc::wait_exit(pid, 8000) {
+        return;
+    }
+    kill_pid_tree(pid);
+    winproc::wait_exit(pid, 3000);
+}
+
+/// Pid do navegador do perfil: o que este app abriu ou um que ja estava aberto.
+fn browser_pid(map: &mut HashMap<String, Child>, base: &std::path::Path, id: &str) -> Option<u32> {
+    let spawned = match map.get_mut(id) {
+        Some(child) => match child.try_wait() {
+            Ok(None) => Some(child.id()),
+            _ => None,
+        },
+        None => None,
+    };
+    spawned.or_else(|| winproc::instance_pid(&launcher::user_data_dir(base, id)))
 }
 
 #[tauri::command]
@@ -77,12 +109,16 @@ fn delete_profile(
     running: State<Running>,
     id: String,
 ) -> Result<(), String> {
+    let base = data_dir(&app);
     if let Ok(mut map) = running.0.lock() {
         if let Some(mut child) = map.remove(&id) {
             kill_tree(&mut child);
         }
     }
-    let base = data_dir(&app);
+    // navegador que ja estava aberto antes deste app (nao esta no mapa)
+    if let Some(pid) = winproc::instance_pid(&launcher::user_data_dir(&base, &id)) {
+        kill_pid_tree(pid);
+    }
     let mut all = profile::load_all(&base);
     all.retain(|p| p.id != id);
     profile::save_all(&base, &all).map_err(|e| e.to_string())
@@ -103,47 +139,70 @@ fn launch_profile(
         .find(|p| p.id == id)
         .ok_or_else(|| "perfil nao encontrado".to_string())?;
 
-    // ja esta aberto: nao abre outra instancia; se veio uma URL, ela abre
-    // numa nova aba da instancia existente (o novo processo repassa e sai)
-    let alive = match map.get_mut(&id) {
-        Some(child) => match child.try_wait() {
-            Ok(None) => Some(child.id()),
-            _ => None,
-        },
-        None => None,
-    };
-    if let Some(pid) = alive {
+    // ja esta aberto (aberto por este app ou por uma execucao anterior): nao
+    // abre outra instancia; se veio uma URL, ela abre numa nova aba da instancia
+    // existente (o novo processo repassa e sai)
+    if let Some(pid) = browser_pid(&mut map, &base, &id) {
         if url.as_deref().is_some_and(|u| !u.is_empty()) {
-            let _ = launcher::launch(&base, &p, None, url);
+            let _ = launcher::launch(&base, &p, None, url, true);
         }
         return Ok(pid);
     }
     map.remove(&id);
 
-    let child = launcher::launch(&base, &p, None, url)?;
+    let child = launcher::launch(&base, &p, None, url, false)?;
     let pid = child.id();
     map.insert(id, child);
     Ok(pid)
 }
 
+/// Fecha o navegador do perfil preservando a sessao (abas, janelas, cookies).
 #[tauri::command]
-fn stop_profile(running: State<Running>, id: String) -> Result<(), String> {
-    let mut map = running.0.lock().map_err(|e| e.to_string())?;
-    if let Some(mut child) = map.remove(&id) {
-        kill_tree(&mut child);
+async fn stop_profile(
+    app: tauri::AppHandle,
+    running: State<'_, Running>,
+    id: String,
+) -> Result<(), String> {
+    let base = data_dir(&app);
+    let pid = {
+        let mut map = running.0.lock().map_err(|e| e.to_string())?;
+        browser_pid(&mut map, &base, &id)
+    };
+    if let Some(pid) = pid {
+        // a espera pode levar alguns segundos: fora da thread da interface
+        tauri::async_runtime::spawn_blocking(move || close_gracefully(pid))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    if let Ok(mut map) = running.0.lock() {
+        if let Some(mut child) = map.remove(&id) {
+            let _ = child.kill(); // no-op se ja saiu
+            let _ = child.wait();
+        }
     }
     Ok(())
 }
 
-/// Ids dos perfis com navegador ainda aberto (limpa os que ja foram fechados).
+/// Ids dos perfis com navegador aberto: os abertos por este app e os que ja
+/// estavam abertos antes de o app iniciar (ex.: o app foi fechado e reaberto).
 #[tauri::command]
-fn running_profiles(running: State<Running>) -> Vec<String> {
-    let mut map = match running.0.lock() {
-        Ok(m) => m,
-        Err(_) => return Vec::new(),
+fn running_profiles(app: tauri::AppHandle, running: State<Running>) -> Vec<String> {
+    let mut ids: HashSet<String> = match running.0.lock() {
+        Ok(mut map) => {
+            map.retain(|_, child| matches!(child.try_wait(), Ok(None)));
+            map.keys().cloned().collect()
+        }
+        Err(_) => HashSet::new(),
     };
-    map.retain(|_, child| matches!(child.try_wait(), Ok(None)));
-    map.keys().cloned().collect()
+    let base = data_dir(&app);
+    for p in profile::load_all(&base) {
+        if !ids.contains(&p.id)
+            && winproc::instance_pid(&launcher::user_data_dir(&base, &p.id)).is_some()
+        {
+            ids.insert(p.id);
+        }
+    }
+    ids.into_iter().collect()
 }
 
 #[tauri::command]
