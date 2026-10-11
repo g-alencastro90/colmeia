@@ -36,21 +36,22 @@ npm run tauri build -- --no-bundle    # gera src-tauri/target/release/colmeia.ex
 1. **Isolamento**: cada perfil abre o Chrome/Edge com um `--user-data-dir` próprio
    (cookies, storage, cache e histórico separados).
 2. **Fingerprint por SO**: ao escolher Windows/macOS/Linux, o app gera um pacote
-   coerente: `navigator.platform`, User-Agent, Client Hints (UA-CH), resolução,
-   `devicePixelRatio`, núcleos de CPU, memória, WebGL vendor/renderer e lista de
-   fontes típicos daquele sistema.
-3. **Injeção**: para cada perfil é gerada uma **extensão MV3** (em
-   `.../profiles/<id>/ext`) que roda no mundo `MAIN` em `document_start`,
-   sobrescrevendo os atributos **antes** de qualquer script da página.
-4. **Timezone**: aplicado de forma nativa via variável de ambiente `TZ`.
-5. **Proxy por perfil**: `--proxy-server` + a extensão resolve a autenticação
-   HTTP (`onAuthRequired`). SOCKS5 só sem usuário/senha (limitação do Chrome).
-6. **Sessão preservada**: todo *Iniciar* usa `--restore-last-session` (abas e janelas
-   voltam após *Parar*, fechar o navegador, reiniciar o PC ou encerramento forçado) e a
-   janela volta ao tamanho/posição em que ficou. *Parar* fecha como o menu "Sair" do
-   Chrome (salva tudo) e só força o encerramento se ele não sair em 8 s.
-7. **Estado dos perfis**: a lista consulta a cada 1,5 s; navegadores já abertos antes do app
-   iniciar são reconhecidos pelo título da `Chrome_MessageWindow` (caminho do `--user-data-dir`).
+   coerente (plataforma, User-Agent, Client Hints, resolução, DPR, CPU, memória,
+   WebGL e idiomas típicos daquele sistema).
+3. **Injeção por CDP**: o navegador abre sem janela, o Colmeia conecta na porta de
+   depuração local e só então pede a janela. Cada aba, iframe e worker nasce pausado
+   e recebe o fingerprint **antes** de qualquer script da página: UA e Client Hints
+   nativos (cabeçalhos HTTP inclusive), timezone, CPU, e um script para memória,
+   tela, WebGL e canvas (com ruído determinístico por perfil). *(O Google Chrome
+   ignora `--load-extension`; por isso não usamos extensão.)*
+4. **Proxy por perfil**: HTTP ou SOCKS5, **com usuário e senha**, por um proxy local
+   que autentica no proxy remoto; o WebRTC é impedido de vazar o IP real.
+5. **Sessão preservada**: *Parar* e fechar o Colmeia fecham o navegador por
+   `Browser.close` (abas, janelas e até cookies de sessão ficam guardados); ao
+   *Iniciar*, tudo volta de onde parou. Ao reabrir o Colmeia, ele oferece reabrir os
+   perfis que estavam abertos.
+6. **Indicador**: na tabela, o ícone do sistema fica âmbar quando o fingerprint está
+   ativo naquele navegador e vermelho se ele estiver aberto sem proteção.
 
 Os perfis ficam em `profiles.json` dentro do diretório de dados do app
 (`%APPDATA%/com.study.dolphi`; o identificador interno foi mantido para não
@@ -58,38 +59,42 @@ perder perfis já criados).
 
 ## Limites honestos
 
-- A injeção por JS engana checagens **em JavaScript**, mas **não** altera o
+- A injeção engana checagens **em JavaScript e nos cabeçalhos**, mas **não** altera o
   fingerprint de **TLS (JA3/JA4)** nem o render **real** da GPU. Para isso só
-  compilando um Chromium modificado.
-- **O Google Chrome ignora `--load-extension`** (confirmado no Chrome 142): nele a extensão
-  de fingerprint/proxy **não é aplicada**. O Edge ainda carrega. Plano B (a implementar):
-  injetar via **CDP** (`--remote-debugging-port` + `Page.addScriptToEvaluateOnNewDocument`).
-  Detalhes e opções em `HANDOFF.md` (§6 e §9).
-- Cookies de sessão (sem validade) não sobrevivem a *Parar*/fechar o navegador; abas e
-  cookies persistentes sim.
-- Fechar o Colmeia **não** fecha os navegadores; ao reabrir, o app reconhece os que seguem abertos.
+  compilando um Chromium modificado. Fontes (`measureText`) e AudioContext ainda
+  não são falsificados.
+- Cada navegador abre uma **porta de depuração em 127.0.0.1**: qualquer programa do
+  próprio PC poderia se conectar a ela.
+- A 1ª requisição de uma janela nova sai antes de o CDP assumir: UA e idioma já vão
+  nativos e os Client Hints saem em branco (sem revelar o sistema real).
+- Em encerramento forçado (queda de energia) as abas voltam, mas o que foi feito nos
+  últimos ~10–30 s pode não voltar.
+- Fechar o Colmeia fecha os navegadores (o fingerprint só vale com o app conectado).
 
 ## Estrutura
 
 ```
 src/
-  App.tsx                  # estado, tema e ligação com o backend
+  App.tsx                  # estado, tema, polling, diálogo de reabrir
   views/ProfilesView.tsx   # tabela de perfis
   views/EditorView.tsx     # criar/editar perfil
   components/              # Menu, InlineEdit, TopBar, Rail
   assets/logo.png          # máscara do favo (recolorida por CSS)
 src-tauri/src/
-  lib.rs                   # comandos Tauri (CRUD, iniciar/parar, pasta)
-  profile.rs               # modelo + armazenamento JSON
-  fingerprint.rs           # gerador coerente por SO
-  launcher.rs              # spawn do Chrome + extensão MV3
+  lib.rs                   # comandos Tauri, abrir/parar navegador, fechamento do app
+  launcher.rs              # flags e modos de abertura do navegador
+  cdp.rs                   # controle por CDP (aplica o fingerprint, Browser.close)
+  ua.rs                    # versão real, User-Agent e Client Hints coerentes
+  proxy.rs                 # proxy local encadeado (HTTP/SOCKS5 com senha)
+  winproc.rs               # Win32: achar/fechar o navegador de um perfil
+  js/                      # scripts injetados (página e workers)
+  profile.rs, fingerprint.rs
+  e2e_tests.rs             # testes com o Chrome real
 ```
-
 ## Roadmap
 
 - [ ] Spoofing de enumeração de fontes (measureText)
-- [ ] Injeção via CDP como alternativa à extensão
 - [ ] Locale/timezone configuráveis e coerentes com o IP do proxy
-- [ ] AudioContext e WebRTC (prevenção de vazamento de IP)
+- [ ] AudioContext
 - [ ] Importação/exportação de perfis
 - [ ] Gerenciador de proxies e pastas no menu lateral

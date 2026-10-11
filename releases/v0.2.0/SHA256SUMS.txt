@@ -1,0 +1,2 @@
+7abe0141db515fb696b9d07c15e299f7cc381548f141a82455c9cd65e305cb4a  Colmeia_0.2.0_x64-portable.exe
+1eba128b98aeb9b6899567b13fcf812213ec08b9836df7778af68aedaa18194f  Colmeia_0.2.0_x64-setup.exe

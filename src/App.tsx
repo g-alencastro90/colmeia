@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import pkg from "../package.json";
 import type { Fingerprint, OsKind, Profile } from "./types";
@@ -17,9 +17,19 @@ function sameSet(a: Set<string>, b: string[]) {
   return a.size === b.length && b.every((id) => a.has(id));
 }
 
+/** Navegador aberto + se o fingerprint está sendo aplicado a ele (conexão CDP ativa). */
+type RunningInfo = { id: string; protected: boolean };
+
+/** Quanto tempo um navegador aberto pode ficar sem proteção antes de o app avisar. */
+const WARN_AFTER_MS = 6000;
+
 export default function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [running, setRunning] = useState<Set<string>>(new Set());
+  const [protectedIds, setProtectedIds] = useState<Set<string>>(new Set());
+  const [unprotected, setUnprotected] = useState<Set<string>>(new Set());
+  const unprotectedSince = useRef(new Map<string, number>());
+  const [reopen, setReopen] = useState<string[] | null>(null);
   const [editing, setEditing] = useState<Profile | null>(null);
   const [status, setStatus] = useState("Pronto");
 
@@ -58,8 +68,26 @@ export default function App() {
 
   const pollRunning = useCallback(async () => {
     try {
-      const ids = await invoke<string[]>("running_profiles");
+      const list = await invoke<RunningInfo[]>("running_profiles");
+      const ids = list.map((r) => r.id);
+      const prot = list.filter((r) => r.protected).map((r) => r.id);
       setRunning((prev) => (sameSet(prev, ids) ? prev : new Set(ids)));
+      setProtectedIds((prev) => (sameSet(prev, prot) ? prev : new Set(prot)));
+
+      // aberto e sem proteção por mais de alguns segundos = aviso (evita piscar na abertura)
+      const now = Date.now();
+      const since = unprotectedSince.current;
+      const warn: string[] = [];
+      for (const r of list) {
+        if (r.protected) {
+          since.delete(r.id);
+        } else {
+          if (!since.has(r.id)) since.set(r.id, now);
+          if (now - (since.get(r.id) as number) > WARN_AFTER_MS) warn.push(r.id);
+        }
+      }
+      for (const id of [...since.keys()]) if (!ids.includes(id)) since.delete(id);
+      setUnprotected((prev) => (sameSet(prev, warn) ? prev : new Set(warn)));
     } catch {
       /* backend indisponível: mantém o último estado */
     }
@@ -71,6 +99,13 @@ export default function App() {
     const t = window.setInterval(pollRunning, 1500);
     return () => window.clearInterval(t);
   }, [refresh, pollRunning]);
+
+  // Perfis que estavam abertos quando o Colmeia foi fechado: oferece reabrir.
+  useEffect(() => {
+    invoke<string[]>("last_session")
+      .then((ids) => ids.length > 0 && setReopen(ids))
+      .catch(() => {});
+  }, []);
 
   function toggleRail() {
     setRailOpen((open) => {
@@ -103,6 +138,23 @@ export default function App() {
     } catch (e) {
       setStatus("Erro ao encerrar: " + String(e));
     }
+  }
+
+  async function dismissReopen() {
+    setReopen(null);
+    await invoke("clear_last_session").catch(() => {});
+  }
+
+  async function reopenAll() {
+    const ids = reopen ?? [];
+    await dismissReopen();
+    setStatus(`Reabrindo ${plural(ids.length, "perfil", "perfis")}…`);
+    // um por vez, com pausa: abrir dezenas de navegadores juntos trava a máquina
+    for (const id of ids) {
+      await launch(id);
+      await new Promise((r) => setTimeout(r, 900));
+    }
+    setStatus(`${plural(ids.length, "perfil reaberto", "perfis reabertos")} com as abas de antes`);
   }
 
   async function persist(profile: Profile): Promise<Profile> {
@@ -211,6 +263,8 @@ export default function App() {
           <ProfilesView
             profiles={profiles}
             running={running}
+            protectedIds={protectedIds}
+            unprotected={unprotected}
             railOpen={railOpen}
             onToggleRail={toggleRail}
             quickOs={quickOs}
@@ -228,6 +282,31 @@ export default function App() {
               pollRunning();
             }}
           />
+        )}
+
+        {reopen && profiles.length > 0 && (
+          <div className="scrim" onMouseDown={dismissReopen}>
+            <div className="dialog" role="dialog" onMouseDown={(e) => e.stopPropagation()}>
+              <h2>
+                {reopen.length === 1
+                  ? "Reabrir o perfil que estava aberto?"
+                  : `Reabrir os ${reopen.length} perfis que estavam abertos?`}
+              </h2>
+              <p>
+                O Colmeia foi fechado com {plural(reopen.length, "navegador aberto", "navegadores abertos")}. Eles
+                guardaram as abas e o login, e voltam exatamente de onde pararam.
+                {reopen.length > 1 && " São abertos um de cada vez."}
+              </p>
+              <div className="dialog-actions">
+                <button className="btn ghost" onClick={dismissReopen}>
+                  Agora não
+                </button>
+                <button className="btn primary" autoFocus onClick={reopenAll}>
+                  Reabrir {reopen.length === 1 ? "" : "todos"}
+                </button>
+              </div>
+            </div>
+          </div>
         )}
 
         <div className="statusbar">

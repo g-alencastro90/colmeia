@@ -21,6 +21,10 @@ const TONE_COLOR: Record<string, string> = {
 type Props = {
   profiles: Profile[];
   running: Set<string>;
+  /** Navegadores abertos com o fingerprint sendo aplicado. */
+  protectedIds: Set<string>;
+  /** Navegadores abertos que seguem sem proteção (aviso). */
+  unprotected: Set<string>;
   railOpen: boolean;
   onToggleRail: () => void;
   quickOs: OsKind;
@@ -291,7 +295,19 @@ export function ProfilesView(props: Props) {
                       onChange={() => toggle(p.id)}
                     />
                   </td>
-                  <td className="os-cell">
+                  <td
+                    className={
+                      "os-cell" +
+                      (props.protectedIds.has(p.id) ? " prot-ok" : props.unprotected.has(p.id) ? " prot-warn" : "")
+                    }
+                    title={
+                      props.protectedIds.has(p.id)
+                        ? "Fingerprint ativo neste navegador"
+                        : props.unprotected.has(p.id)
+                          ? "Sem proteção: o fingerprint não está sendo aplicado a este navegador. Pare e inicie o perfil de novo."
+                          : undefined
+                    }
+                  >
                     <OsGlyph os={p.fingerprint.os} size={18} />
                   </td>
                   <td>

@@ -1,6 +1,6 @@
 [package]
 name = "colmeia"
-version = "0.1.1"
+version = "0.2.0"
 description = "Colmeia - gerenciador de perfis de navegador (estudo / QA)"
 edition = "2021"
 
@@ -17,6 +17,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rand = "0.8"
 uuid = { version = "1", features = ["v4"] }
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+tokio = { version = "1.53.2", features = ["net", "io-util", "rt", "macros", "time", "sync"] }
+base64 = "0.23.1"
 
 [profile.dev]
 incremental = true

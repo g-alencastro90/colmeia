@@ -35,6 +35,8 @@ mod imp {
     const SYNCHRONIZE: u32 = 0x0010_0000;
     const WAIT_OBJECT_0: u32 = 0;
     const WM_COMMAND: u32 = 0x0111;
+    #[allow(dead_code)] // so os testes fecham janelas
+    const WM_CLOSE: u32 = 0x0010;
     /// IDC_EXIT do Chrome: o mesmo comando do menu "Sair".
     const IDC_EXIT: usize = 34031;
 
@@ -64,24 +66,37 @@ mod imp {
     struct Ctx {
         pid: u32,
         posted: u32,
+        msg: u32,
+        wparam: usize,
     }
 
-    unsafe extern "system" fn post_exit(h: Hwnd, lparam: isize) -> i32 {
+    unsafe extern "system" fn post_msg(h: Hwnd, lparam: isize) -> i32 {
         let ctx = &mut *(lparam as *mut Ctx);
         let mut pid = 0u32;
         GetWindowThreadProcessId(h, &mut pid);
-        if pid == ctx.pid && IsWindowVisible(h) != 0 && PostMessageW(h, WM_COMMAND, IDC_EXIT, 0) != 0 {
+        if pid == ctx.pid && IsWindowVisible(h) != 0 && PostMessageW(h, ctx.msg, ctx.wparam, 0) != 0 {
             ctx.posted += 1;
         }
         1
     }
 
-    pub fn request_exit(pid: u32) -> bool {
-        let mut ctx = Ctx { pid, posted: 0 };
+    fn post_to_windows(pid: u32, msg: u32, wparam: usize) -> bool {
+        let mut ctx = Ctx { pid, posted: 0, msg, wparam };
         unsafe {
-            EnumWindows(post_exit, &mut ctx as *mut Ctx as isize);
+            EnumWindows(post_msg, &mut ctx as *mut Ctx as isize);
         }
         ctx.posted > 0
+    }
+
+    /// Comando "Sair" do menu do navegador (fecha tudo guardando a sessao).
+    pub fn request_exit(pid: u32) -> bool {
+        post_to_windows(pid, WM_COMMAND, IDC_EXIT)
+    }
+
+    /// Fecha as janelas do navegador, como o usuario clicando no X de cada uma.
+    #[allow(dead_code)]
+    pub fn close_windows(pid: u32) -> bool {
+        post_to_windows(pid, WM_CLOSE, 0)
     }
 
     pub fn wait_exit(pid: u32, ms: u32) -> bool {
@@ -106,9 +121,14 @@ mod imp {
     pub fn request_exit(_: u32) -> bool {
         false
     }
+    #[allow(dead_code)]
+    pub fn close_windows(_: u32) -> bool {
+        false
+    }
     pub fn wait_exit(_: u32, _: u32) -> bool {
         true
     }
 }
 
-pub use imp::{instance_pid, request_exit, wait_exit};
+#[allow(unused_imports)]
+pub use imp::{close_windows, instance_pid, request_exit, wait_exit};

@@ -474,6 +474,17 @@ table.grid {
   display: block;
   opacity: 0.85;
 }
+/* navegador aberto: ícone do sistema em âmbar = fingerprint ativo; vermelho = sem proteção */
+.os-cell.prot-ok {
+  color: var(--accent);
+}
+.os-cell.prot-warn {
+  color: var(--danger);
+}
+.os-cell.prot-ok svg,
+.os-cell.prot-warn svg {
+  opacity: 1;
+}
 
 .name-btn {
   display: block;

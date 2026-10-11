@@ -44,6 +44,35 @@ ainda em `Default/Sessions` — elas voltam no primeiro *Iniciar* após atualiza
 **Descoberta paralela (grave):** o Chrome instalado ignora `--load-extension` (ver HANDOFF §6). Os perfis
 abertos no Chrome nunca receberam o fingerprint. Edge carrega. Falta decidir/implementar o plano B (CDP).
 
+## 11/10/2026 — fingerprint por CDP (v0.2.0)
+
+Pedido do dono: implementar a injeção por CDP (corrige fingerprint e proxy com senha, mantém logins).
+Tudo foi medido num Chrome 142 real, em perfis temporários, olhando o que um **site** enxerga (páginas que
+reportam + cabeçalhos HTTP no servidor).
+
+| Achado | Medição | Decisão |
+|---|---|---|
+| `--remote-debugging-port` faz `navigator.webdriver = true` | baseline: `webdriver: true` | `--disable-blink-features=AutomationControlled` (agora `false`) |
+| Auto-attach do navegador entrega páginas existentes (`waiting=false`) e novas (`waiting=true`) | `cdp-flow.mjs` | anexar no nível do navegador e recursivamente nas sessões filhas |
+| `Page.addScriptToEvaluateOnNewDocument` sem `Page.enable` só valeu no 1º documento (a página `/b` e o iframe ficaram sem patch) | `cdp-proto3` ± `PAGEENABLE` | sempre `Page.enable` antes |
+| `Fetch.enable` com `patterns: []` **não** emite `authRequired` | proxy HTTP com 407: nada chegou | descartado; **proxy local encadeado** (cobre também SOCKS5 e workers) |
+| `Emulation.setLocaleOverride` falha na 2ª aba ("Another locale override is already in effect") — é global do processo | erro CDP | não usar; `--lang` + `--accept-lang` |
+| Worker: UA/UA-CH/idiomas ok via `Network.setUserAgentOverride`, mas `platform` e `hardwareConcurrency` vazavam (Win32/12) | `cdp-proto3` | `Runtime.evaluate` do `worker_patch.js` antes de liberar o worker |
+| Iframe cross-site (OOPIF) recebe UA mas não o script | proto 2 | era o `Page.enable`; resolvido |
+| Marcas UA-CH: algoritmo GREASE do Chromium reproduz exatamente as do Chrome 142 desta máquina | `ua.rs` + teste | marcas calculadas pela versão real (Edge troca "Google Chrome" por "Microsoft Edge") |
+| Versão no UA: o gerador antigo fixava Chrome/131 em um Chrome 142 | — | UA reduzido `N.0.0.0` com a versão real; `generate_for` lê a pasta da instalação |
+| 1ª requisição de uma aba nova (`createTarget`/linha de comando) sai antes do CDP: `Sec-CH-UA-Platform: "Windows"` | `cdp-proto3` A/B, `chflags.mjs` | `--accept-lang` e `--user-agent` nativos cobrem idioma/UA; `--enable-features=UACHOverrideBlank` deixa os Client Hints **em branco** na 1ª requisição (e certos nas seguintes) |
+| `window.open` pela página sai já protegido; só a navegação iniciada pelo navegador vaza | `cdp-proto3` | aceito/documentado |
+| Abas restauradas no start carregam **antes** de o CDP anexar (JS rodou com valores reais) | app e2e C2 | `--no-startup-window` + anexar + pedir a janela por um 2º `chrome.exe` (mesmo `--user-data-dir`): as abas restauradas chegam pausadas |
+| As flags `--restore-last-session` precisam estar no processo **principal** (sem elas o pedido de janela abre só uma aba nova) | e2e | RESTORE_FLAGS também no `Deferred` |
+| Com `--no-startup-window`, fechar a última janela **não** encerra o processo | `nostartup3.mjs` | o controle observa as páginas e manda `Browser.close` 1,5 s após a última fechar |
+| Restauradas vêm do cache (sem rede) — por isso nem sempre há 1ª requisição | `nostartup2.mjs` | — |
+| `Browser.close` por CDP preserva cookies de sessão; saída pelo menu/`WM_CLOSE` não | `session-test3` J1–J3 | *Parar* e fechar o app usam `Browser.close` |
+| O Tauri ignora `APPDATA`/`LOCALAPPDATA` do ambiente; o 1º teste do app leu os dados reais (só leitura; nada alterado) | `app-e2e` | gancho `COLMEIA_DATA_DIR` |
+
+Scripts de investigação (no scratchpad da sessão, não versionados): `cdp-flow.mjs`, `cdp-proto*.mjs`,
+`nostartup*.mjs`, `chflags.mjs`, `session-test*.mjs`, `ext-test*.mjs`, `app-e2e.mjs`.
+
 ## Decisões de design
 
 - Identidade própria (âmbar/mel, favo), **sem copiar** banners ou branding do Dolphin{Anty}.

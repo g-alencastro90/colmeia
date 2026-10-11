@@ -1,10 +1,18 @@
 use crate::profile::Fingerprint;
+use crate::ua;
 use rand::seq::SliceRandom;
 use rand::Rng;
 
-const CHROME_FULL: &str = "131.0.6778.86";
+/// Versao assumida quando nao ha Chrome/Edge instalado para consultar.
+const FALLBACK_VERSION: &str = "131.0.6778.86";
 
-pub fn generate(os_in: &str) -> Fingerprint {
+/// Gera o fingerprint com a versao do navegador instalado (UA e UA-CH coerentes).
+pub fn generate_for(os_in: &str, browser: Option<ua::Browser>) -> Fingerprint {
+    let browser = browser.unwrap_or_else(|| ua::Browser {
+        full: FALLBACK_VERSION.to_string(),
+        major: 131,
+        edge: false,
+    });
     let mut rng = rand::thread_rng();
     let os = match os_in {
         "macos" | "mac" => "macos",
@@ -14,7 +22,6 @@ pub fn generate(os_in: &str) -> Fingerprint {
 
     let platform: &str;
     let ua_platform: &str;
-    let ua: String;
     let fonts: Vec<&str>;
     let gpus: Vec<(&str, &str)>;
     let resolutions: Vec<(u32, u32)>;
@@ -24,10 +31,6 @@ pub fn generate(os_in: &str) -> Fingerprint {
         "macos" => {
             platform = "MacIntel";
             ua_platform = "macOS";
-            ua = format!(
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{} Safari/537.36",
-                CHROME_FULL
-            );
             fonts = vec![
                 "Helvetica Neue", "Helvetica", "Arial", "Times", "Courier", "Menlo",
                 "Monaco", "Geneva", "Lucida Grande", "San Francisco", "Apple Color Emoji",
@@ -43,10 +46,6 @@ pub fn generate(os_in: &str) -> Fingerprint {
         "linux" => {
             platform = "Linux x86_64";
             ua_platform = "Linux";
-            ua = format!(
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{} Safari/537.36",
-                CHROME_FULL
-            );
             fonts = vec![
                 "DejaVu Sans", "DejaVu Serif", "Liberation Sans", "Liberation Mono",
                 "Ubuntu", "Noto Sans", "FreeSans", "Cantarell",
@@ -61,10 +60,6 @@ pub fn generate(os_in: &str) -> Fingerprint {
         _ => {
             platform = "Win32";
             ua_platform = "Windows";
-            ua = format!(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{} Safari/537.36",
-                CHROME_FULL
-            );
             fonts = vec![
                 "Arial", "Calibri", "Cambria", "Consolas", "Segoe UI", "Tahoma",
                 "Times New Roman", "Verdana", "Georgia", "Trebuchet MS", "Courier New", "Segoe UI Emoji",
@@ -86,10 +81,10 @@ pub fn generate(os_in: &str) -> Fingerprint {
 
     Fingerprint {
         os: os.to_string(),
-        user_agent: ua,
+        user_agent: ua::ua_string(os, &browser),
         platform: platform.to_string(),
         ua_platform: ua_platform.to_string(),
-        ua_full_version: CHROME_FULL.to_string(),
+        ua_full_version: browser.full.clone(),
         languages: vec!["pt-BR".to_string(), "pt".to_string()],
         locale: "pt-BR".to_string(),
         timezone: "America/Sao_Paulo".to_string(),

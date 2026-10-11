@@ -130,27 +130,27 @@ export function EditorView({ initial, railOpen, onToggleRail, onBack, onSave }: 
                   </Field>
                 </div>
 
-                {draft.proxy.kind === "http" ? (
-                  <div className="pair">
-                    <Field label="Usuário">
-                      <input value={draft.proxy.username} onChange={(e) => setProxy({ username: e.target.value })} />
-                    </Field>
-                    <Field label="Senha">
-                      <input
-                        type="password"
-                        value={draft.proxy.password}
-                        onChange={(e) => setProxy({ password: e.target.value })}
-                      />
-                    </Field>
-                  </div>
-                ) : (
-                  <p className="note">O Chrome não autentica SOCKS5. Use sem usuário e senha.</p>
-                )}
+                <div className="pair">
+                  <Field label="Usuário">
+                    <input value={draft.proxy.username} onChange={(e) => setProxy({ username: e.target.value })} />
+                  </Field>
+                  <Field label="Senha">
+                    <input
+                      type="password"
+                      value={draft.proxy.password}
+                      onChange={(e) => setProxy({ password: e.target.value })}
+                    />
+                  </Field>
+                </div>
+                <p className="note">
+                  Com usuário e senha (HTTP ou SOCKS5), o Colmeia autentica por um proxy local e todo o tráfego do
+                  perfil passa por ele. O WebRTC também é impedido de revelar o IP real.
+                </p>
               </div>
             )}
           </Section>
 
-          <Section title="Fingerprint" hint="Valores injetados antes de qualquer script da página.">
+          <Section title="Fingerprint" hint="Aplicados antes de qualquer script da página, enquanto o Colmeia está aberto. A versão do navegador acompanha a instalada.">
             <dl className="kv">
               <Row k="User-Agent" v={fp.user_agent} />
               <Row k="Platform" v={fp.platform} />
